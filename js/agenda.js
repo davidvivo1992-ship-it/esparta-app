@@ -80,8 +80,10 @@ function pinta(cos, D){
   if (D.plaNom || D.setmanes > 1)
     cos.appendChild(h('div','font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;'+
       'font-weight:700;color:'+C.or+';margin-bottom:11px',
-      (D.plaNom || 'Pla') + (D.setmanes > 1 ? ' \u00b7 setmana ' + D.setmana + ' de ' +
-        D.setmanes : '')));
+      // Si l'entrenador li ha programat aquesta setmana a part, el numero de
+      // setmana del cicle no vol dir res: aquella setmana es nomes seva.
+      (D.plaNom || 'Pla') + (D.apart ? ' \u00b7 setmana a mida'
+        : (D.setmanes > 1 ? ' \u00b7 setmana ' + D.setmana + ' de ' + D.setmanes : ''))));
 
   pintaDies(cos, D);
 

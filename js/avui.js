@@ -85,11 +85,37 @@ E.carregaSetmana = function(ok, fail, desp){
         setmana = (Math.floor(passats / 7) % setmanes) + 1;
       }
 
+      // El calendari propi de l'Esparta te dos ambits (migracio 20):
+      //   · setmana_inici NULL  → la setmana del CICLE, val cada cop que toca
+      //   · setmana_inici = dl  → nomes aquesta setmana del calendari, i manda
+      // Es demanen els dos de cop i es tria despres. Si la migracio encara no
+      // s'ha executat la columna no existeix i Supabase torna un 42703: es
+      // torna a demanar a l'antiga, perque desplegar l'app abans de passar el
+      // SQL no deixi l'Esparta sense setmana.
+      // Es diu aixi i no `dies` per no confondre's amb el mapa `dies` de sota
+      function diesDelPla(){
+        if (!a) return Promise.resolve({ data:[] });
+        if (E.senseSetmanesDatades) return antiga();
+        return E.sb.from('assignment_days')
+          .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge,setmana_inici')
+          .eq('assignment_id', a.id)
+          .or('setmana_inici.eq.' + dl +
+              ',and(setmana_inici.is.null,setmana.eq.' + setmana + ')')
+          .then(function(r){
+            if (r.error && /setmana_inici/.test(r.error.message || '')){
+              E.senseSetmanesDatades = true;
+              return antiga();
+            }
+            return r;
+          });
+      }
+      function antiga(){
+        return E.sb.from('assignment_days')
+          .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge')
+          .eq('assignment_id', a.id).eq('setmana', setmana);
+      }
       Promise.all([
-        a ? E.sb.from('assignment_days')
-              .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge')
-              .eq('assignment_id', a.id).eq('setmana', setmana)
-          : Promise.resolve({ data:[] }),
+        diesDelPla(),
         pla ? E.sb.from('plan_days')
                 .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge')
                 .eq('plan_id', pla.id).eq('setmana', setmana)
@@ -117,9 +143,19 @@ E.carregaSetmana = function(ok, fail, desp){
           return { routine_id:x.routine_id, cardio:x.cardio,
                    cardio_routine_id:x.cardio_routine_id, pesatge:!!x.pesatge };
         }
-        (rr[1].data || []).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
-        // El calendari propi de l'Esparta manda sobre la plantilla del pla
-        (rr[0].data || []).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+        var propis = rr[0].data || [];
+        var datades = propis.filter(function(x){ return !!x.setmana_inici; });
+        var apart = datades.length > 0;
+        if (apart){
+          // Una setmana programada a part es SENCERA: el que no hi es, no s'hi
+          // fa. Si hi deixessim entrar la plantilla, treure un dia d'entreno
+          // d'aquella setmana no hauria servit de res.
+          datades.forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+        } else {
+          (rr[1].data || []).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+          // El calendari propi de l'Esparta manda sobre la plantilla del pla
+          propis.forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+        }
 
         // Les rutines de força i les sessions de cardio es llegeixen juntes
         var ids = [];
@@ -155,7 +191,7 @@ E.carregaSetmana = function(ok, fail, desp){
           var apatsTots = rr[5].data || [];
           var D = {
             data: E.avui(), desp: desp, dl: dl, dg: dg,
-            setmana: setmana, setmanes: setmanes,
+            setmana: setmana, setmanes: setmanes, apart: apart,
             plaNom: pla ? pla.nom : null, assigId: a ? a.id : null,
             dies: dies, rutines: rutines, exercicis: exercicis,
             sessions: rr[2].data || [], cardios: rr[3].data || [],
