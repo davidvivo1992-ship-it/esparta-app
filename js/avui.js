@@ -42,7 +42,7 @@ E.seccions.push({
 function dataDelDia(dia, desp){
   var d = new Date(E.avui() + 'T00:00:00');
   d.setDate(d.getDate() - (E.diaSetmana(d) - 1) + (dia - 1) + (desp || 0) * 7);
-  return d.toISOString().slice(0,10);
+  return E.isoLocal(d);
 }
 
 // ── Carrega ────────────────────────────────────────────────────────

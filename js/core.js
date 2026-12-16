@@ -378,6 +378,13 @@ E.data = function(s){
   return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+
          '/'+d.getFullYear();
 };
-E.avui = function(){ return new Date().toISOString().slice(0,10); };
+// La data LOCAL en AAAA-MM-DD. No es fa servir toISOString(): passa a UTC i,
+// a Espanya, la mitjanit local cau el dia d'abans. Aixo feia que el mobil
+// prengues el diumenge per dilluns i anes una setmana per darrere de la consola.
+E.isoLocal = function(d){
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' +
+         String(d.getDate()).padStart(2,'0');
+};
+E.avui = function(){ return E.isoLocal(new Date()); };
 // Dilluns = 1, diumenge = 7
 E.diaSetmana = function(d){ var n = (d || new Date()).getDay(); return n === 0 ? 7 : n; };

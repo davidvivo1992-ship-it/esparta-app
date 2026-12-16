@@ -15,7 +15,7 @@ function dataDelDia(dia, d0){
   return d;
 }
 function esAquestaSetmana(){ return desp === 0; }
-function iso(d){ return d.toISOString().slice(0,10); }
+function iso(d){ return E.isoLocal(d); }
 
 E.seccions.push({
   id:'agenda', etiqueta:'Agenda', icona:'\u25A6',
