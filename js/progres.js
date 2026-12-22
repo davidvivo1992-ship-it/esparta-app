@@ -414,17 +414,12 @@ function formMides(cont){
       }
       E.desaCau('panell', null);
       if (r && r.local){
-        E.encua({ clau:'xp:pesatge:'+E.avui(), mena:'xp', delta:25 });
         E.atleta.xp_total = (E.atleta.xp_total || 0) + 25;
         mode = 'resum'; E.repinta();
         return;
       }
-      return E.sb.from('athletes')
-        .update({ xp_total: (E.atleta.xp_total || 0) + 25 }).eq('id', E.atleta.id)
-        .then(function(){
-          E.atleta.xp_total = (E.atleta.xp_total || 0) + 25;
-          mode = 'resum'; E.repinta();
-        });
+      // Els punts els suma la base de dades (migracio 21)
+      return E.refrescaXp().then(function(){ mode = 'resum'; E.repinta(); });
     });
   });
   b.style.width = '100%';

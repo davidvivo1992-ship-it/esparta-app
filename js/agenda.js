@@ -167,27 +167,32 @@ function activitats(zona, D, dia){
   var p = D.dies[dia] || {};
   var avui = E.diaSetmana();
   var esAvui = dia === avui && esAquestaSetmana();
-  // Nomes es registra a la setmana d'avui: el passat i el futur es consulten
+  // El pesatge i la dieta nomes es registren a la setmana d'avui. Els entrenos,
+  // tambe a la passada: el que es va fer i no es va apuntar.
   var potFer = esAquestaSetmana();
-  // Un dia ja passat d'aquesta setmana encara es pot recuperar avui
+  var potEntrenar = potFer || desp === -1;
   function recuperable(fet){
-    return potFer && !fet && dia < avui ? { t:'Recuperable', c:C.ambre } : null;
+    return potEntrenar && !fet && (desp < 0 || dia < avui)
+      ? { t:'Per registrar', c:C.ambre } : null;
   }
   var n = 0;
 
   // Entrenament de pesos
   if (p.routine_id){
     var rut = D.rutines[p.routine_id];
-    var fet = E.acabatDia(D, dia);
+    var fetEl = E.pesosFets(D, dia);
+    var fet = !!fetEl;
     var nex = (D.exercicis[p.routine_id] || []).length;
     zona.appendChild(fila({
       icona:'\u2694', color: fet ? C.oliva : C.accio, fet: fet,
       titol: (rut && rut.nom) || 'Entrenament',
       marca: recuperable(fet),
-      sub: fet ? 'Completat'
+      sub: fet ? 'Completat' + (potEntrenar ? ' \u00b7 toca per veure o corregir' : '')
                : [rut && rut.tipus, nex + (nex === 1 ? ' exercici' : ' exercicis')]
                    .filter(Boolean).join(' \u00b7 '),
-      accio: (fet || !potFer) ? null : function(){ vesAEntreno(D, dia, 'pesos'); }
+      accio: !potEntrenar ? null
+        : fet ? function(){ E.obreDia(D, dia, 'pesos', fetEl); }
+        : function(){ vesAEntreno(D, dia, 'pesos'); }
     }));
     n++;
   }
@@ -200,6 +205,7 @@ function activitats(zona, D, dia){
       var dc = x.dia_previst || E.diaSetmana(new Date(x.data + 'T00:00:00'));
       if (dc === dia) car = x;
     });
+    if (!car) car = E.cardioLocal(D, dia);
     var detall = car
       ? [car.minuts ? car.minuts + ' min' : null,
          car.distancia_km ? car.distancia_km + ' km' : null].filter(Boolean).join(' \u00b7 ')
@@ -213,7 +219,7 @@ function activitats(zona, D, dia){
                         '\u2248 ' + E.duradaCardio(rc, D.exercicis[rc.id] || []) + ' min']
                        .filter(Boolean).join(' \u00b7 ')
                      : detall),
-      accio: (car || !potFer) ? null : function(){ vesAEntreno(D, dia, 'cardio'); }
+      accio: (car || !potEntrenar) ? null : function(){ vesAEntreno(D, dia, 'cardio'); }
     }));
     n++;
   }
@@ -275,15 +281,17 @@ function activitats(zona, D, dia){
   else if (!potFer)
     zona.appendChild(h('div','font-size:11.5px;color:'+C.apagat+';line-height:1.5;'+
       'margin-top:4px', desp < 0
-        ? 'Setmana passada: només per consultar.'
+        ? (desp === -1
+            ? 'Setmana passada: si et va quedar un entreno per apuntar, encara hi ets a temps.'
+            : 'Setmana passada: només per consultar.')
         : 'Encara no ha arribat. Torna-hi aquella setmana per registrar-ho.'));
 }
 
 function vesAEntreno(D, dia, tipus){
   // La regla la decideix avui.js: aqui nomes es pinta el motiu a l'Agenda.
-  var m = E.motiuNoObrir(D, dia);
-  if (m){
-    avis = m;
+  var c = E.comObrir(D, dia, tipus);
+  if (c.motiu){
+    avis = c.motiu;
     E.repinta();
     return;
   }

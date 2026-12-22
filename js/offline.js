@@ -63,7 +63,6 @@ E.encua = function(op){
   op.t = Date.now();
   if (op.clau) for (var j = 0; j < c.length; j++) if (c[j].clau === op.clau) i = j;
   if (i >= 0){
-    if (op.mena === 'xp') op.delta = (c[i].delta || 0) + (op.delta || 0);
     c[i] = op;
   } else c.push(op);
   desaCua(c);
@@ -87,15 +86,9 @@ function resol(op, s){
 }
 
 function executa(op){
-  if (op.mena === 'xp'){
-    return E.sb.from('athletes').select('xp_total').eq('id', E.atleta.id).single()
-      .then(function(r){
-        if (r.error) return r;
-        return E.sb.from('athletes')
-          .update({ xp_total: (r.data.xp_total || 0) + (op.delta || 0) })
-          .eq('id', E.atleta.id);
-      });
-  }
+  // D'abans de la v27: ara els punts els suma la base de dades sola. Un mobil
+  // que encara en tingui a la cua els ha de poder treure.
+  if (op.mena === 'xp') return Promise.resolve({ data:null });
   if (op.mena === 'insert'){
     var q = E.sb.from(op.taula).insert(op.dades);
     return op.localId ? q.select('id').single() : q;
@@ -149,6 +142,18 @@ function executa(op){
   return Promise.resolve({ error:{ message:'Operació desconeguda' } });
 }
 
+// Els punts els calcula la base de dades amb el que hi ha registrat (migracio
+// 21): l'Esparta no te permis per escriure's els seus. Aqui nomes es llegeixen.
+E.refrescaXp = function(){
+  if (!navigator.onLine || !E.sb || !E.atleta) return Promise.resolve();
+  return E.sb.from('athletes').select('xp_total').eq('id', E.atleta.id).single()
+    .then(function(r){
+      if (!r || r.error || !r.data) return;
+      E.atleta.xp_total = r.data.xp_total || 0;
+      E.desaSessio(E.perfil, E.atleta);
+    }, function(){});
+};
+
 var pujant = false;
 E.buidaCua = function(){
   if (pujant || !navigator.onLine || !E.sb || !E.atleta) return Promise.resolve(0);
@@ -159,7 +164,10 @@ E.buidaCua = function(){
 
   function seguent(){
     var c = cua();
-    if (!c.length){ pujant = false; E.mostraEstat(); return fets; }
+    if (!c.length){
+      pujant = false; E.mostraEstat();
+      return E.refrescaXp().then(function(){ return fets; });
+    }
     var op = resol(c[0], s);
     return Promise.resolve(executa(op)).then(function(r){
       if (r && r.error) throw new Error(r.error.message);

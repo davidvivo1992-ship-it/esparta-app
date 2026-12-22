@@ -4,8 +4,13 @@
 // Si avui no pot fer el que toca, obre qualsevol altre dia de la setmana i
 // el fa: es registra amb la data d'avui, guardant quin dia del pla cobreix.
 // Regla: UN entrenament al dia.
+//
+// Un entreno que ja es va fer i no es va apuntar es registra amb la data del
+// dia que tocava (vista.data), i no gasta l'entrenament d'avui.
 (function(){
 var E = window.ESPARTA, h = E.h, C = E.C;
+// data: null vol dir avui (es llegeix en el moment, per si passa mitjanit).
+// desp: -1 si el dia es de la setmana passada.
 var vista = { mode:'panell', dia:null };
 var obert = null;        // routine_exercise_id desplegat
 var missatge = null;     // avis d'un sol us al panell
@@ -28,8 +33,10 @@ E.seccions.push({
       }, 'buit');
       b.style.padding = '10px 15px'; b.style.minHeight = '42px'; b.style.fontSize = '12px';
       cont.appendChild(E.capcalera(E.DIES[(vista.dia || 1) - 1],
-        vista.dia === E.diaSetmana() ? 'El que toca avui'
-                                     : 'El fas avui, però compta com el dia planificat', [b]));
+        vista.mode === 'tria' ? 'Quan has fet aquest entreno?'
+          : vista.data ? 'Queda registrat amb data del ' + E.data(vista.data)
+          : vista.dia === E.diaSetmana() ? 'El que toca avui'
+                                         : 'El fas avui, però compta com el dia planificat', [b]));
     }
     var cos = E.cos();
     cos.appendChild(E.carregant());
@@ -50,7 +57,7 @@ function carrega(cos){
   E.carregaSetmana(function(D){ reparteix(cos, D); }, function(msg){
     E.buida(cos);
     cos.appendChild(E.avis(msg, C.ambre));
-  });
+  }, vista.mode === 'panell' ? 0 : (vista.desp || 0));
 }
 
 // La setmana sencera: la fan servir Avui i l'Agenda. Es desa al mobil.
@@ -155,6 +162,13 @@ E.carregaSetmana = function(ok, fail, desp){
           (rr[1].data || []).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
           // El calendari propi de l'Esparta manda sobre la plantilla del pla
           propis.forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+          // El pesatge que es marca a la plantilla arriba tambe a qui te
+          // calendari propi. Si no, els dies d'entreno propis el tapaven i
+          // nomes sortia els dies lliures (el cap de setmana). La consola fa
+          // el mateix a pla-atleta.js: han de coincidir.
+          (rr[1].data || []).forEach(function(x){
+            if (x.pesatge) dies[x.dia_setmana].pesatge = true;
+          });
         }
 
         // Les rutines de força i les sessions de cardio es llegeixen juntes
@@ -192,6 +206,7 @@ E.carregaSetmana = function(ok, fail, desp){
           var D = {
             data: E.avui(), desp: desp, dl: dl, dg: dg,
             setmana: setmana, setmanes: setmanes, apart: apart,
+            inici: a ? a.data_inici : null,
             plaNom: pla ? pla.nom : null, assigId: a ? a.id : null,
             dies: dies, rutines: rutines, exercicis: exercicis,
             sessions: rr[2].data || [], cardios: rr[3].data || [],
@@ -210,6 +225,7 @@ E.carregaSetmana = function(ok, fail, desp){
 
 function reparteix(cos, D){
   E.buida(cos);
+  if (vista.mode === 'tria' && vista.dia) return pantallaTria(cos, vista.dia);
   if (vista.mode === 'sessio' && vista.dia) return pantallaDia(cos, D, vista.dia);
   return panell(cos, D);
 }
@@ -218,6 +234,14 @@ function reparteix(cos, D){
 function diaDe(x){
   return x.dia_previst || E.diaSetmana(new Date(x.data + 'T00:00:00'));
 }
+// La data real d'un dia de la setmana que s'esta mirant
+function dataDe(D, dia){
+  var d = new Date(D.dl + 'T00:00:00');
+  d.setDate(d.getDate() + dia - 1);
+  return E.isoLocal(d);
+}
+// El que s'apunta avui va al cau de sempre; el d'un altre dia, a un de seu
+function nomCau(n, data){ return data === E.avui() ? n : n + ':' + data; }
 function sessioDelDia(D, dia){
   var t = null;
   (D.sessions || []).forEach(function(s){ if (diaDe(s) === dia) t = s; });
@@ -244,29 +268,53 @@ function cardioDelDia(D, dia){
   (D.cardios || []).forEach(function(x){ if (diaDe(x) === dia) t = x; });
   return t;
 }
-function sessioAvui(D){
+function sessioDeData(D, data){
   var t = null;
-  (D.sessions || []).forEach(function(s){ if (s.data === E.avui()) t = s; });
+  (D.sessions || []).forEach(function(s){ if (s.data === data) t = s; });
   return t;
 }
+function sessioAvui(D){ return sessioDeData(D, E.avui()); }
 function cardioAvui(D){
   var t = null;
   (D.cardios || []).forEach(function(x){ if (x.data === E.avui()) t = x; });
   return t;
 }
 // El que s'ha registrat al mobil i encara no ha pujat
-function localDelDia(dia){
-  var l = E.llegeixCau('series');
-  if (l && l.data === E.avui() && l.dia === dia) return l;
-  var c = E.llegeixCau('cardio');
-  if (c && c.data === E.avui() && c.dia === dia) return { tancada:true, cardio:c };
+function localDelDia(D, dia){
+  if (!D.desp){
+    var l = E.llegeixCau('series');
+    if (l && l.data === E.avui() && l.dia === dia) return l;
+    var c = E.llegeixCau('cardio');
+    if (c && c.data === E.avui() && c.dia === dia) return { tancada:true, cardio:c };
+  }
+  var quan = dataDe(D, dia);
+  if (quan === E.avui()) return null;
+  var l2 = E.llegeixCau('series:' + quan);
+  if (l2 && l2.dia === dia) return l2;
+  var c2 = E.llegeixCau('cardio:' + quan);
+  if (c2 && c2.dia === dia) return { tancada:true, cardio:c2 };
   return null;
+}
+// Nomes els pesos: un dia amb pesos i cardio en te dos, i haver fet el cardio
+// no vol dir haver fet els pesos.
+function pesosFets(D, dia){
+  var s = sessioDelDia(D, dia);
+  if (s && s.estat === 'completada') return s.data;
+  var l = localDelDia(D, dia);
+  return l && l.tancada && !l.cardio ? l.data : null;
+}
+// Amb quina data es va registrar el cardio d'un dia que encara no ha pujat
+function cardioLocal(D, dia){
+  var l = localDelDia(D, dia);
+  if (l && l.cardio) return l.cardio;
+  var c = E.llegeixCau(nomCau('cardio', dataDe(D, dia)));
+  return c && c.dia === dia && c.data === dataDe(D, dia) ? c : null;
 }
 function acabat(D, dia){
   var s = sessioDelDia(D, dia);
   if (s && s.estat === 'completada') return true;
   if (cardioDelDia(D, dia)) return true;
-  var l = localDelDia(dia);
+  var l = localDelDia(D, dia);
   return !!(l && l.tancada);
 }
 // Haver entrenat vol dir haver ACABAT. Una sessio comencada i no tancada no
@@ -291,10 +339,8 @@ function sessioDAvui(D){
              estat: l.tancada ? 'completada' : 'en_curs' };
   return null;
 }
-// Per que no es pot obrir aquest dia, si es que no es pot. null vol dir endavant.
-// Ho comparteixen la pantalla d'avui i l'Agenda, que abans ho decidien cadascuna
-// pel seu compte i amb el mateix error.
-function motiuNoObrir(D, dia){
+// Per que no es pot fer AVUI aquest dia, si es que no es pot. null: endavant.
+function motiuNoAvui(D, dia){
   var s = sessioDAvui(D);
   // La sessio d'avui sempre es pot tornar a obrir, sigui del dia que sigui:
   // es la que t'ha dut fins aqui. A mig fer, per continuar-la; acabada, per
@@ -308,6 +354,42 @@ function motiuNoObrir(D, dia){
     return 'Tens l\'entreno de ' + E.DIES[diaDe(s)-1].toLowerCase() +
       ' començat. Acaba\'l abans de fer-ne un altre.';
   return null;
+}
+
+// Com s'obre un dia. Ho comparteixen la pantalla d'avui i l'Agenda.
+//   { motiu }  no es pot, i per que
+//   { tria }   pot ser que el fes aquell dia o que el faci avui: es pregunta
+//   { data }   es registra amb aquella data
+//   {}         es registra avui
+function comObrir(D, dia, tipus){
+  var desp = D.desp || 0, quan = dataDe(D, dia), pesos = tipus !== 'cardio';
+  if (!desp && dia === E.diaSetmana()) return {};
+
+  // Un entreno d'aquest dia que es va deixar a mitges: es repren, no se'n fa
+  // un altre.
+  var s = pesos ? sessioDelDia(D, dia) : null;
+  if (s && s.estat !== 'completada')
+    return s.data === E.avui() ? {} : { data:s.data };
+
+  var tard = null, motiu = null;
+  if (quan < E.avui()){
+    // La base de dades nomes admet una sessio de pesos per data
+    var l = E.llegeixCau('series');
+    var ocupat = pesos && (sessioDeData(D, quan) ||
+      (l && l.data === quan && l.dia !== dia && Object.keys(l.fetes || {}).length));
+    if (ocupat) motiu = 'El ' + E.data(quan) + ' ja hi tens registrat un altre entreno.';
+    else if (desp && D.inici && quan < D.inici)
+      motiu = 'Aquell dia encara no havies començat aquest pla.';
+    else tard = quan;
+  }
+  if (desp) return tard ? { data:tard }
+    : { motiu: motiu || 'Aquest entreno encara no ha arribat.' };
+
+  var m = motiuNoAvui(D, dia);
+  if (m) return tard ? { data:tard } : { motiu:m };
+  var sa = sessioDAvui(D);
+  if (pesos && sa && diaDe(sa) === dia) return {};
+  return tard ? { tria:tard } : {};
 }
 
 // ── Panell ─────────────────────────────────────────────────────────
@@ -379,6 +461,11 @@ function fitxaPesos(D, dia, p){
     if (E.pendents())
       t.appendChild(h('div','font-size:12.5px;color:'+C.ambre+';margin-top:9px;line-height:1.5',
         'Pujarà sol quan tornis a tenir connexió.'));
+    var bc = E.boto('Veure o corregir les sèries', function(){
+      obreDia(D, fetDia || dia, 'pesos', E.avui());
+    }, 'buit');
+    bc.style.width = '100%'; bc.style.marginTop = '15px';
+    t.appendChild(bc);
     return t;
   }
 
@@ -449,17 +536,47 @@ function fitxaDescans(){
 
 // Un entrenament al dia: si avui ja s'ha ACABAT un entreno, no se n'obre un
 // altre. El que s'ha comencat i no s'ha tancat, en canvi, sempre es repren.
-function obreDia(D, dia, tipus){
-  var m = motiuNoObrir(D, dia);
-  if (m){
-    missatge = m;
+// Amb `data` s'obre una sessio que ja existeix, per veure-la o corregir-la.
+function obreDia(D, dia, tipus, data){
+  var c = data ? { data: data === E.avui() ? null : data } : comObrir(D, dia, tipus);
+  if (c.motiu){
+    missatge = c.motiu;
     E.repinta();
     return;
   }
-  vista = { mode:'sessio', dia:dia, tipus:tipus || null };
+  vista = { mode: c.tria ? 'tria' : 'sessio', dia:dia, tipus:tipus || null,
+            desp:D.desp || 0, data:c.tria || c.data || null };
   obert = null;
   if ((location.hash || '').replace('#','') === 'avui') E.repinta();
   else E.vesA('avui');
+}
+
+// Un dia passat que encara no consta: o el va fer i no el va apuntar, o el
+// vol recuperar avui. Nomes ho sap ell.
+function pantallaTria(cos, dia){
+  var nom = E.DIES[dia-1].toLowerCase();
+  var t = E.targeta();
+  t.appendChild(E.titol('Quan l\'has fet?', 20));
+  t.appendChild(h('div','font-size:13.5px;color:'+C.pedra+';line-height:1.6;margin:9px 0 17px',
+    'Si ja el vas fer i només falta apuntar-lo, quedarà amb la data de ' + nom +
+    ' i avui encara podràs entrenar.'));
+  function opcio(text, accio, mena){
+    var b = E.boto(text, accio, mena);
+    b.style.width = '100%'; b.style.marginBottom = '10px';
+    t.appendChild(b);
+  }
+  opcio('El vaig fer ' + nom, function(){ vista.mode = 'sessio'; E.repinta(); });
+  opcio('El faig avui', function(){
+    vista.mode = 'sessio'; vista.data = null; E.repinta();
+  }, 'buit');
+  cos.appendChild(t);
+}
+
+// En acabar: a Avui, o a l'Agenda si era un entreno d'un altre dia
+function surt(data){
+  vista = { mode:'panell', dia:null, tipus:null };
+  if (data !== E.avui() && E.vesA) E.vesA('agenda');
+  else E.repinta();
 }
 
 // ── La dieta d'avui ────────────────────────────────────────────────
@@ -512,9 +629,11 @@ function pantallaDia(cos, D, dia){
 
 // ── Cardio ─────────────────────────────────────────────────────────
 function cardioDia(cos, D, dia){
+  var data = vista.data || E.avui();
+  var cau = nomCau('cardio', data);
   var fet = cardioDelDia(D, dia);
-  var loc = E.llegeixCau('cardio');
-  if (!fet && loc && loc.data === E.avui() && loc.dia === dia) fet = loc;
+  var loc = E.llegeixCau(cau);
+  if (!fet && loc && loc.data === data && loc.dia === dia) fet = loc;
   if (fet){
     var t = E.targeta();
     t.style.borderColor = C.oliva + '55';
@@ -565,34 +684,29 @@ function cardioDia(cos, D, dia){
     if (!min.control.value){ miss.appendChild(E.avis('Escriu els minuts.')); return; }
     b.disabled = true; b.textContent = 'Desant…';
     var reg = {
-      athlete_id: E.atleta.id, data: E.avui(), dia_previst: dia,
+      athlete_id: E.atleta.id, data: data, dia_previst: dia,
       tipus: rc ? rc.nom : (p.cardio || 'Cardio'),
       routine_id: rc ? rc.id : null,
       minuts: min.control.value,
       distancia_km: km.control.value || null,
       fc_mitjana: fc.control.value || null
     };
-    E.escriuOp({ clau:'cardio:'+E.avui(), taula:'cardio_logs', mena:'insert', dades:reg })
+    E.escriuOp({ clau:'cardio:'+data, taula:'cardio_logs', mena:'insert', dades:reg })
       .then(function(r){
         b.disabled = false; b.textContent = 'Registrar el cardio';
         if (r.local){
           reg.local = true; reg.dia = dia;
-          E.desaCau('cardio', reg);
-          E.encua({ clau:'xp:cardio:'+E.avui(), mena:'xp', delta:25 });
+          E.desaCau(cau, reg);
           E.atleta.xp_total = (E.atleta.xp_total || 0) + 25;
-          vista = { mode:'panell', dia:null };
-          E.repinta();
+          surt(data);
           return;
         }
         if (r.error){ miss.appendChild(E.avis(r.error.message)); return; }
-        // El cardio també és entrenament: compta experiència
-        E.sb.from('athletes').update({ xp_total: (E.atleta.xp_total || 0) + 25 })
-          .eq('id', E.atleta.id).then(function(){
-            E.atleta.xp_total = (E.atleta.xp_total || 0) + 25;
-            E.desaCau('cardio', null);
-            vista = { mode:'panell', dia:null, tipus:null };
-            E.repinta();
-          });
+        // Els punts els suma la base de dades (migracio 21)
+        E.refrescaXp().then(function(){
+          E.desaCau(cau, null);
+          surt(data);
+        });
       });
   });
   b.style.width = '100%';
@@ -743,9 +857,14 @@ function planCardio(rc, peces, quanAcabi){
 // ── Sessio de pesos ────────────────────────────────────────────────
 function mostraSessio(cos, D, dia, rut, ex){
   ex = ex || [];
-  if (dia !== E.diaSetmana()){
-    var nota = E.avis('Ho fas avui, però compta com l\'entreno de ' +
-      E.DIES[dia-1].toLowerCase() + '. Aquell dia quedarà lliure.', C.or);
+  var data = vista.data || E.avui();
+  var cau = nomCau('series', data);
+  if (vista.data || dia !== E.diaSetmana()){
+    var nota = E.avis(vista.data
+      ? 'Entreno endarrerit: queda registrat amb data del ' + E.data(data) +
+        '. No gasta l\'entrenament d\'avui.'
+      : 'Ho fas avui, però compta com l\'entreno de ' +
+        E.DIES[dia-1].toLowerCase() + '. Aquell dia quedarà lliure.', C.or);
     nota.style.marginBottom = '16px';
     cos.appendChild(nota);
   }
@@ -766,16 +885,16 @@ function mostraSessio(cos, D, dia, rut, ex){
     return;
   }
 
-  var loc = E.llegeixCau('series');
-  if (!loc || loc.data !== E.avui() || loc.dia !== dia)
-    loc = { data:E.avui(), dia:dia, rutNom:rut.nom, sesId:null, fetes:{}, tancada:false };
+  var loc = E.llegeixCau(cau);
+  if (!loc || loc.data !== data || loc.dia !== dia)
+    loc = { data:data, dia:dia, rutNom:rut.nom, sesId:null, fetes:{}, tancada:false };
 
-  var ses = sessioAvui(D);
+  var ses = sessioDeData(D, data);
   var estatSes = { id: ses ? ses.id : loc.sesId };
   if (!ses && loc.tancada) ses = { estat:'completada', rpe:loc.rpe || null };
   if (ses && ses.estat === 'completada') meta.appendChild(E.etiqueta('Completada', C.oliva));
 
-  function desaLocal(){ loc.sesId = estatSes.id; E.desaCau('series', loc); }
+  function desaLocal(){ loc.sesId = estatSes.id; E.desaCau(cau, loc); }
   function esLocal(id){ return !id || String(id).indexOf('local:') === 0; }
 
   function assegura(){
@@ -783,14 +902,14 @@ function mostraSessio(cos, D, dia, rut, ex){
     var caps = { routine_id:rut.id, assignment_id:D.assigId, estat:'en_curs',
       dia_previst:dia, setmana:D.setmana };
     if (!navigator.onLine){
-      estatSes.id = 'local:sessio:' + E.avui();
-      E.encua({ clau:'sessio:'+E.avui(), taula:'workout_sessions', mena:'natural',
-        natural:{ athlete_id:E.atleta.id, data:E.avui() }, dades:caps,
+      estatSes.id = 'local:sessio:' + data;
+      E.encua({ clau:'sessio:'+data, taula:'workout_sessions', mena:'natural',
+        natural:{ athlete_id:E.atleta.id, data:data }, dades:caps,
         localId: estatSes.id });
       desaLocal();
       return Promise.resolve(estatSes.id);
     }
-    var files = { athlete_id:E.atleta.id, data:E.avui() };
+    var files = { athlete_id:E.atleta.id, data:data };
     Object.keys(caps).forEach(function(k){ files[k] = caps[k]; });
     return E.sb.from('workout_sessions').insert(files).select('id').single().then(function(r){
       if (r.error) throw new Error(r.error.message);
@@ -809,12 +928,16 @@ function mostraSessio(cos, D, dia, rut, ex){
     (sl.data || []).forEach(function(x){
       fetes[x.routine_exercise_id + ':' + x.serie] = x;
     });
-    Object.keys(loc.fetes || {}).forEach(function(k){ fetes[k] = loc.fetes[k]; });
+    // El que hi ha al mobil nomes mana mentre quedi res per pujar
+    Object.keys(loc.fetes || {}).forEach(function(k){
+      if (!fetes[k] || E.pendents()) fetes[k] = loc.fetes[k];
+    });
 
     var llista = h('div','display:flex;flex-direction:column;gap:10px');
     cos.appendChild(llista);
     var X = { fetes:fetes, assegura:assegura, estatSes:estatSes, loc:loc,
-              desaLocal:desaLocal, esLocal:esLocal, dia:dia };
+              desaLocal:desaLocal, esLocal:esLocal, dia:dia, data:data,
+              esborranys:{}, quanDesa:function(){} };
     pintaExercicis(llista, ex, X);
 
     var final = h('div','margin-top:24px');
@@ -901,8 +1024,10 @@ function pintaExercicis(llista, ex, X){
       det.appendChild(h('div','font-size:10px;letter-spacing:.13em;text-transform:uppercase;'+
         'font-weight:700;color:'+C.apagat+';margin-bottom:9px','Sèries'));
       var gs = h('div','display:flex;flex-direction:column;gap:8px');
+      var missS = h('div');
       for (var s2 = 1; s2 <= e.series; s2++) (function(serie){
-        var reg = fetes[e.id + ':' + serie];
+        var k = e.id + ':' + serie;
+        var reg = fetes[k];
         var f = h('div','display:flex;align-items:center;gap:9px');
         f.appendChild(h('div','width:26px;flex-shrink:0;font-size:12.5px;font-weight:700;'+
           'color:'+C.apagat, String(serie)));
@@ -920,15 +1045,29 @@ function pintaExercicis(llista, ex, X){
             'background:'+C.fons+';border:1px solid '+(reg ? C.oliva+'55' : 'rgba(194,176,106,.24)')+';'+
             "color:"+C.os+";font-size:16px;font-family:var(--lletra);text-align:center");
           x.onfocus = function(){ x.select(); };
+          x.oninput = function(){
+            // Una serie escrita i no confirmada no es perd si es repinta
+            if (iR.value || iP.value) X.esborranys[k] = { r:iR.value, p:iP.value };
+            else delete X.esborranys[k];
+            pintaBoto();
+          };
         });
+        if (X.esborranys[k]){
+          iR.value = X.esborranys[k].r; iP.value = X.esborranys[k].p;
+        }
         f.appendChild(iR); f.appendChild(iP);
 
         var b = document.createElement('button');
-        b.textContent = reg ? '\u2713' : 'OK';
-        b.setAttribute('style','width:52px;min-height:46px;flex-shrink:0;background:'+
-          (reg ? C.oliva : C.accio)+';border:none;color:'+(reg ? '#0D0D0F' : '#fff')+';'+
-          "font-size:14px;font-weight:700;cursor:pointer;font-family:var(--lletra);"+
-          '-webkit-tap-highlight-color:transparent');
+        // Verd: desada. En tocar un numero torna a «OK»: falta confirmar-ho.
+        function pintaBoto(){
+          var desada = reg && !X.esborranys[k];
+          b.textContent = desada ? '\u2713' : 'OK';
+          b.setAttribute('style','width:52px;min-height:46px;flex-shrink:0;background:'+
+            (desada ? C.oliva : C.accio)+';border:none;color:'+(desada ? '#0D0D0F' : '#fff')+';'+
+            "font-size:14px;font-weight:700;cursor:pointer;font-family:var(--lletra);"+
+            '-webkit-tap-highlight-color:transparent');
+        }
+        pintaBoto();
         b.onclick = function(){
           if (!iR.value && !iP.value) return;
           b.disabled = true; b.textContent = '…';
@@ -939,38 +1078,37 @@ function pintaExercicis(llista, ex, X){
               pes_kg: iP.value === '' ? null : iP.value,
               device_ts: new Date().toISOString()
             };
+            // Es busca la serie i es corregeix, o es crea si encara no hi es
+            var op = { clau:'serie:'+X.data+':'+k, taula:'set_logs', mena:'natural',
+              natural:{ session_id:sid, routine_exercise_id:e.id, serie:serie },
+              dades: dades };
+            var p;
             if (!navigator.onLine || X.esLocal(sid)){
-              E.encua({ clau:'serie:'+e.id+':'+serie, taula:'set_logs', mena:'natural',
-                natural:{ session_id:sid, routine_exercise_id:e.id, serie:serie },
-                dades: dades });
-              fetes[e.id + ':' + serie] = { local:true, serie:serie,
-                routine_exercise_id:e.id, reps:dades.reps, pes_kg:dades.pes_kg };
-              X.loc.fetes = fetes;
-              X.desaLocal();
-              b.disabled = false;
-              pintaExercicis(llista, ex, X);
-              return;
-            }
-            var reg2 = fetes[e.id + ':' + serie];
-            var plenes = { session_id: sid, routine_exercise_id: e.id, serie: serie };
-            Object.keys(dades).forEach(function(k){ plenes[k] = dades[k]; });
-            var p = (reg2 && reg2.id)
-              ? E.sb.from('set_logs').update(plenes).eq('id', reg2.id).select('*').single()
-              : E.sb.from('set_logs').insert(plenes).select('*').single();
+              E.encua(op);
+              p = Promise.resolve({ local:true });
+            } else p = E.escriuOp(op);
             return p.then(function(r){
-              b.disabled = false;
-              if (r.error){ b.textContent = '!'; return; }
-              fetes[e.id + ':' + serie] = r.data;
+              if (r && r.error) throw new Error(r.error.message);
+              fetes[k] = { local:!!(r && r.local), serie:serie,
+                routine_exercise_id:e.id, reps:dades.reps, pes_kg:dades.pes_kg };
+              delete X.esborranys[k];
               X.loc.fetes = fetes;
               X.desaLocal();
+              X.quanDesa();
               pintaExercicis(llista, ex, X);
             });
-          }).catch(function(){ b.disabled = false; b.textContent = '!'; });
+          }).catch(function(err){
+            b.disabled = false; b.textContent = '!';
+            E.buida(missS);
+            missS.appendChild(E.avis('No s\'ha pogut desar la sèrie. Torna-ho a provar. ' +
+              ((err && err.message) || '')));
+          });
         };
         f.appendChild(b);
         gs.appendChild(f);
       })(s2);
       det.appendChild(gs);
+      det.appendChild(missS);
       t.appendChild(det);
     }
 
@@ -1000,16 +1138,26 @@ function pintaFinal(cont, ex, X, ses){
     return;
   }
 
-  var totalSeries = 0, totalFetes = 0;
-  ex.forEach(function(e){
-    totalSeries += e.series;
-    for (var s = 1; s <= e.series; s++) if (fetes[e.id + ':' + s]) totalFetes++;
-  });
+  // Es torna a comptar cada cop: si es comptava nomes en obrir, qui apuntava
+  // les series i tancava de seguida es trobava amb zero.
+  var totalSeries = 0;
+  ex.forEach(function(e){ totalSeries += e.series; });
+  function compta(){
+    var n = 0;
+    ex.forEach(function(e){
+      for (var s = 1; s <= e.series; s++) if (fetes[e.id + ':' + s]) n++;
+    });
+    return n;
+  }
 
   var t = E.targeta();
   t.appendChild(E.titol('Tancar la sessió', 17));
-  t.appendChild(h('div','font-size:13px;color:'+C.apagat+';line-height:1.55;margin:6px 0 15px',
-    totalFetes + ' de ' + totalSeries + ' sèries registrades.'));
+  var comptador = h('div','font-size:13px;color:'+C.apagat+';line-height:1.55;margin:6px 0 15px');
+  X.quanDesa = function(){
+    comptador.textContent = compta() + ' de ' + totalSeries + ' sèries registrades.';
+  };
+  X.quanDesa();
+  t.appendChild(comptador);
 
   t.appendChild(h('div','font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;'+
     'font-weight:700;color:'+C.apagat+';margin-bottom:9px','Com de dur ha estat? (1 a 10)'));
@@ -1044,6 +1192,15 @@ function pintaFinal(cont, ex, X, ses){
 
   var b = E.boto('Sessió completada', function(){
     E.buida(miss);
+    var totalFetes = compta();
+    var sense = Object.keys(X.esborranys).length;
+    if (sense){
+      miss.appendChild(E.avis(sense === 1
+        ? 'Hi ha una sèrie escrita i sense confirmar. Prem «OK» al seu costat.'
+        : 'Hi ha ' + sense + ' sèries escrites i sense confirmar. Prem «OK» al seu costat.',
+        C.ambre));
+      return;
+    }
     if (!totalFetes){
       miss.appendChild(E.avis('Registra com a mínim una sèrie abans de tancar.'));
       return;
@@ -1054,30 +1211,25 @@ function pintaFinal(cont, ex, X, ses){
         dia_previst:X.dia };
 
       if (!navigator.onLine || X.esLocal(sid)){
-        E.encua({ clau:'tancar:'+E.avui(), taula:'workout_sessions', mena:'natural',
-          natural:{ athlete_id:E.atleta.id, data:E.avui() }, dades:tanca });
-        E.encua({ clau:'xp:'+E.avui(), mena:'xp', delta: totalFetes * 10 });
+        E.encua({ clau:'tancar:'+X.data, taula:'workout_sessions', mena:'natural',
+          natural:{ athlete_id:E.atleta.id, data:X.data }, dades:tanca });
         E.atleta.xp_total = (E.atleta.xp_total || 0) + totalFetes * 10;
         X.loc.tancada = true; X.loc.rpe = rpe.v;
         X.desaLocal();
-        vista = { mode:'panell', dia:null, tipus:null };
-        E.repinta();
+        surt(X.data);
         return;
       }
 
       return E.sb.from('workout_sessions').update(tanca).eq('id', sid)
         .then(function(r){
           if (r.error) throw new Error(r.error.message);
-          return E.sb.from('athletes')
-            .update({ xp_total: (E.atleta.xp_total || 0) + totalFetes * 10 })
-            .eq('id', E.atleta.id);
+          // Els punts els suma la base de dades (migracio 21)
+          return E.refrescaXp();
         })
         .then(function(){
-          E.atleta.xp_total = (E.atleta.xp_total || 0) + totalFetes * 10;
           X.loc.tancada = true; X.loc.rpe = rpe.v;
           X.desaLocal();
-          vista = { mode:'panell', dia:null };
-          E.repinta();
+          surt(X.data);
         });
     }).catch(function(err){
       b.disabled = false; b.textContent = 'Sessió completada';
@@ -1092,7 +1244,9 @@ function pintaFinal(cont, ex, X, ses){
 // Ho fa servir l'Agenda
 E.obreDia = obreDia;
 E.jaEntrenatAvui = jaEntrenatAvui;
-E.motiuNoObrir = motiuNoObrir;
+E.comObrir = comObrir;
+E.pesosFets = pesosFets;
+E.cardioLocal = cardioLocal;
 E.acabatDia = acabat;
 
 })();
