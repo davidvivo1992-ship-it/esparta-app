@@ -95,7 +95,8 @@ E.carregaSetmana = function(ok, fail, desp){
       // El calendari propi de l'Esparta te dos ambits (migracio 20):
       //   · setmana_inici NULL  → la setmana del CICLE, val cada cop que toca
       //   · setmana_inici = dl  → nomes aquesta setmana del calendari, i manda
-      // Es demanen els dos de cop i es tria despres. Si la migracio encara no
+      // Es demana el cicle SENCER, no nomes la setmana que toca: cal saber si en
+      // te, perque aleshores un dia buit es descans. Si la migracio encara no
       // s'ha executat la columna no existeix i Supabase torna un 42703: es
       // torna a demanar a l'antiga, perque desplegar l'app abans de passar el
       // SQL no deixi l'Esparta sense setmana.
@@ -104,10 +105,9 @@ E.carregaSetmana = function(ok, fail, desp){
         if (!a) return Promise.resolve({ data:[] });
         if (E.senseSetmanesDatades) return antiga();
         return E.sb.from('assignment_days')
-          .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge,setmana_inici')
+          .select('setmana,dia_setmana,routine_id,cardio,cardio_routine_id,pesatge,setmana_inici')
           .eq('assignment_id', a.id)
-          .or('setmana_inici.eq.' + dl +
-              ',and(setmana_inici.is.null,setmana.eq.' + setmana + ')')
+          .or('setmana_inici.eq.' + dl + ',setmana_inici.is.null')
           .then(function(r){
             if (r.error && /setmana_inici/.test(r.error.message || '')){
               E.senseSetmanesDatades = true;
@@ -118,8 +118,8 @@ E.carregaSetmana = function(ok, fail, desp){
       }
       function antiga(){
         return E.sb.from('assignment_days')
-          .select('dia_setmana,routine_id,cardio,cardio_routine_id,pesatge')
-          .eq('assignment_id', a.id).eq('setmana', setmana);
+          .select('setmana,dia_setmana,routine_id,cardio,cardio_routine_id,pesatge')
+          .eq('assignment_id', a.id);
       }
       Promise.all([
         diesDelPla(),
@@ -145,6 +145,9 @@ E.carregaSetmana = function(ok, fail, desp){
           .select('data,pes_kg,foto_front,foto_perfil,foto_esquena')
           .eq('athlete_id', E.atleta.id).gte('data', dl).lte('data', dg)
       ]).then(function(rr){
+        // Sense saber si te calendari propi no es pot dir que toca: val mes
+        // avisar que ensenyar-li l'entreno d'un dia de descans.
+        if (rr[0].error) return fail(rr[0].error.message);
         var dies = {};
         function fila(x){
           return { routine_id:x.routine_id, cardio:x.cardio,
@@ -159,15 +162,20 @@ E.carregaSetmana = function(ok, fail, desp){
           // d'aquella setmana no hauria servit de res.
           datades.forEach(function(x){ dies[x.dia_setmana] = fila(x); });
         } else {
-          (rr[1].data || []).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
-          // El calendari propi de l'Esparta manda sobre la plantilla del pla
-          propis.forEach(function(x){ dies[x.dia_setmana] = fila(x); });
-          // El pesatge que es marca a la plantilla arriba tambe a qui te
-          // calendari propi. Si no, els dies d'entreno propis el tapaven i
-          // nomes sortia els dies lliures (el cap de setmana). La consola fa
-          // el mateix a pla-atleta.js: han de coincidir.
+          // El calendari propi es tot o res: si l'Esparta en te cap fila, mana
+          // sencer i els dies que hi son buits son de descans, encara que la
+          // plantilla hi tingui entreno. Si no, segueix la plantilla. La consola
+          // fa el mateix a pla-atleta.js (cicleDe): han de coincidir.
+          (propis.length
+            ? propis.filter(function(x){ return x.setmana === setmana; })
+            : rr[1].data || []
+          ).forEach(function(x){ dies[x.dia_setmana] = fila(x); });
+          // De la plantilla nomes n'hi arriba el pesatge, tambe als dies de
+          // descans (ambPesDelPla a la consola).
           (rr[1].data || []).forEach(function(x){
-            if (x.pesatge) dies[x.dia_setmana].pesatge = true;
+            if (!x.pesatge) return;
+            if (!dies[x.dia_setmana]) dies[x.dia_setmana] = fila({});
+            dies[x.dia_setmana].pesatge = true;
           });
         }
 

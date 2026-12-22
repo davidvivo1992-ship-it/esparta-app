@@ -1,14 +1,14 @@
 // Metabolisme Esparta · service worker
 // Nomes cacheja l'embolcall de l'aplicacio. Les dades sempre van a la xarxa:
 // una fitxa de salut antiga es pitjor que cap fitxa.
-var CACHE = 'esparta-v27';
+var CACHE = 'esparta-v28';
 var FITXERS = [
   './', './index.html', './manifest.json', './logo.png',
-  './js/core.js?v=27', './js/offline.js?v=27',
-  './js/shell.js?v=27', './js/cronometre.js?v=27', './js/avui.js?v=27',
-  './js/agenda.js?v=27', './js/nutricio.js?v=27',
-  './js/progres.js?v=27', './js/missatges.js?v=27', './js/avisos.js?v=27',
-  './js/perfil.js?v=27'
+  './js/core.js?v=28', './js/offline.js?v=28',
+  './js/shell.js?v=28', './js/cronometre.js?v=28', './js/avui.js?v=28',
+  './js/agenda.js?v=28', './js/nutricio.js?v=28',
+  './js/progres.js?v=28', './js/missatges.js?v=28', './js/avisos.js?v=28',
+  './js/perfil.js?v=28'
 ];
 // La llibreria de connexio ve d'un CDN: es cacheja a part, perque si falla
 // no ha de tombar la instal·lacio sencera del service worker.
